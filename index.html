@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dukaan Bill</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e8ecf5;color:#17233f;font:15px/1.4 "Segoe UI",system-ui,sans-serif;padding:8px}
+.box{max-width:760px;margin:0 auto 10px}.sheet{background:#fff;padding:14px;border-top:8px double #1f4fbf}
+input,select{font:inherit;color:inherit;width:100%;min-width:0;border:0;border-bottom:1px solid #c9d2e6;padding:5px 2px;background:#fff}
+#shop{font:700 24px Georgia,serif;text-align:center}#addr{text-align:center}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:12px 0}
+table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #c9d2e6;padding:2px;font-size:13px;text-align:right;overflow-wrap:anywhere}
+th:first-child,td:first-child{width:30%;text-align:left}.x{width:28px}td input{text-align:inherit}
+button{font:inherit;padding:8px 12px;border:1px solid #1f4fbf;background:#fff;color:#1f4fbf;border-radius:4px;cursor:pointer}.main{background:#1f4fbf;color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.tot{margin:10px 0 0 auto;max-width:260px}.tot div{display:flex;justify-content:space-between;padding:2px 0}.tot input{width:70px;text-align:right}
+.big{font-size:21px;font-weight:700;border-top:2px solid}.foot{display:flex;justify-content:space-between;margin-top:36px}
+#hist button{display:block;width:100%;text-align:left;margin-top:4px}
+@media print{body{background:#fff;padding:0}.no,.x,button{display:none!important}input,select{border:0;appearance:none}input::placeholder{color:transparent}}
+</style></head><body>
+<div class="box no">
+<div class="row"><select id="shops" aria-label="Saved shops"></select><button id="keep">Save shop name</button></div>
+<div class="row"><button class="main" id="print">Print / PDF</button><button class="main" id="img">Share bill image</button><button class="main" id="wa">WhatsApp text</button><button id="new">New bill</button><button id="old">Customer history</button></div>
+<div id="msg" role="status"></div><div id="hist"></div>
+</div>
+<div class="box sheet">
+<input id="shop" placeholder="Dukaan ka naam" aria-label="Shop name"><input id="addr" placeholder="Address, phone, GSTIN" aria-label="Shop details">
+<div class="grid">
+<label>Bill no.<input id="num" type="number"></label><label>Date<input id="date" type="date"></label>
+<label>Customer name<input id="cust"></label><label>Mobile no.<input id="phone" inputmode="numeric" maxlength="10"></label>
+<label>Payment<select id="pay"><option>Cash</option><option>UPI</option><option>Card</option><option>Udhaar</option></select></label>
+</div>
+<table><thead><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Disc %</th><th>Amount</th><th class="x"></th></tr></thead><tbody id="rows"></tbody></table>
+<p class="no"><button id="add">Add item</button> <small>Net rate wale item mein Disc khali chhodein.</small></p>
+<div class="tot"><div>Subtotal<span id="sub"></span></div><div>Discount<span id="saved"></span></div><div>GST %<input id="gst" type="number" min="0"></div><div class="big">Total<span id="total"></span></div></div>
+<div class="foot"><span>Dhanyavaad!</span><span>Signature</span></div>
+</div>
+<details class="box no"><summary>GitHub backup settings</summary>
+<label>Private data repo (username/repo)<input id="repo"></label><label>Token<input id="token" type="password"></label>
+<p><button id="sync">Sync now</button></p></details>
+<script>
+const $=id=>document.getElementById(id);
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
+const money=v=>'₹'+(+v||0).toFixed(2),say=t=>$('msg').textContent=t;
+const all=()=>get('bills',[]).map(b=>({...b,id:b.id||'old'+b.no}));
+let shops=get('shops',get('shop','')?[{n:get('shop',''),a:get('addr','')}]:[]),cur;
+
+function drawShops(){
+  $('shops').replaceChildren(new Option('Dukaan chunein / naya naam likhein',''),...shops.map((s,i)=>new Option(s.n,i)));
+}
+function addRow(x={}){
+  const tr=document.createElement('tr');
+  for(const [k,label] of [['name','Item'],['q','Qty'],['r','Rate'],['d','Discount %'],['a','Amount']]){
+    const td=tr.insertCell();td.className=k;
+    if(k==='a')continue;
+    const i=document.createElement('input');i.ariaLabel=label;i.value=x[k]||'';
+    if(k!=='name'){i.type='number';i.min=0}
+    td.append(i);
+  }
+  const b=document.createElement('button');b.textContent='×';b.ariaLabel='Remove item';b.style.padding='2px 5px';
+  b.onclick=()=>{tr.remove();calc()};const last=tr.insertCell();last.className='x';last.append(b);
+  $('rows').append(tr);calc();
+}
+function calc(){
+  const items=[];let sub=0,saved=0;
+  for(const tr of $('rows').children){
+    const [name,q,r,d]=[...tr.querySelectorAll('input')].map((i,n)=>n?+i.value:i.value);
+    const off=q*r*Math.min(d,100)/100,a=q*r-off;
+    tr.querySelector('td.a').textContent=a.toFixed(2);
+    sub+=q*r;saved+=off;if(name||a)items.push({name,q,r,d,a});
+  }
+  const gst=+$('gst').value,total=(sub-saved)*(1+gst/100);
+  $('sub').textContent=money(sub);$('saved').textContent='- '+money(saved);$('total').textContent=money(total);
+  return{id:cur,shop:$('shop').value,addr:$('addr').value,no:$('num').value,date:$('date').value,cust:$('cust').value,phone:$('phone').value.replace(/\D/g,''),pay:$('pay').value,items,sub,saved,gst,total};
+}
+function load(b){
+  cur=b.id;
+  for(const [el,k] of [['shop','shop'],['addr','addr'],['num','no'],['date','date'],['cust','cust'],['phone','phone'],['gst','gst']])$(el).value=b[k]||'';
+  $('pay').value=b.pay||'Cash';$('rows').replaceChildren();(b.items.length?b.items:[{}]).forEach(addRow);
+}
+function fresh(){
+  const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
+  load({id:Date.now().toString(36),shop:$('shop').value,addr:$('addr').value,no:Math.max(0,...all().map(b=>+b.no))+1,date:d.toISOString().slice(0,10),gst:get('gst',''),items:[]});
+  say('');$('hist').replaceChildren();
+}
+function save(){
+  const b=calc();
+  if(!b.shop||!b.items.length){say('Dukaan ka naam aur item daalein.');return}
+  const list=all(),prev=list.find(x=>x.id===b.id);
+  b.path=`bills/${b.phone||'walkin'}/${b.date}_${b.no}_${b.id}.json`;
+  b.old=prev&&(prev.old||(prev.path!==b.path?prev.path:null));b.stamp=Date.now();
+  if(!put('bills',[...list.filter(x=>x.id!==b.id),b])){say('Bill save nahi hua.');return}
+  say('Bill saved.');sync();return b;
+}
+function gh(path,method='GET',body){
+  return fetch(`https://api.github.com/repos/${$('repo').value.trim()}/contents/${path}`,{method,cache:'no-store',headers:{Authorization:'Bearer '+$('token').value.trim()},body:body&&JSON.stringify(body)});
+}
+let busy=false,again=false;
+async function sync(){
+  if(!$('repo').value||!$('token').value)return;
+  if(busy){again=true;return}
+  busy=true;
+  try{
+    for(const b of all().filter(x=>x.path&&!x.synced)){
+      const res=await gh(b.path),sha=res.ok?(await res.json()).sha:undefined;
+      const bytes=new TextEncoder().encode(JSON.stringify(b,null,1));
+      const out=await gh(b.path,'PUT',{message:'Bill '+b.no,sha,content:btoa(String.fromCharCode(...bytes))});
+      if(!out.ok)throw new Error(out.status);
+      if(b.old){const o=await gh(b.old);if(o.ok)await gh(b.old,'DELETE',{message:'Moved bill',sha:(await o.json()).sha})}
+      put('bills',all().map(x=>x.id===b.id&&x.stamp===b.stamp?{...x,synced:true,old:null}:x));
+      say('Bill '+b.no+' GitHub pe save ho gaya.');
+    }
+  }catch(e){say('GitHub sync baaki hai ('+e.message+'). Bill is device pe safe hai.')}
+  busy=false;if(again){again=false;sync()}
+}
+async function history(){
+  const p=$('phone').value.replace(/\D/g,'');
+  if(p.length!==10){say('10 digit mobile number daalein.');return}
+  const found=new Map();
+  try{
+    if($('repo').value){
+      const res=await gh('bills/'+p);
+      if(res.ok)for(const f of (await res.json()).slice(-20)){
+        const j=await (await gh(f.path)).json();
+        const b=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(j.content.replace(/\n/g,'')),c=>c.charCodeAt(0))));
+        found.set(b.id,{...b,synced:true,old:null});
+      }
+    }
+  }catch(e){say('GitHub se nahi aaya, sirf is device ke bills.')}
+  all().filter(b=>b.phone===p).forEach(b=>found.set(b.id,b));
+  const list=[...found.values()].sort((a,b)=>b.date.localeCompare(a.date));
+  $('hist').replaceChildren(...list.map(b=>{
+    const el=document.createElement('button');el.textContent=`${b.date}, bill ${b.no}, ${money(b.total)}, ${b.pay||''}`;
+    el.onclick=()=>{put('bills',[...all().filter(x=>x.id!==b.id),b]);load(b)};return el;
+  }));
+  if(!list.length)say('Is number ka koi bill nahi mila.');
+}
+function picture(b){
+  const c=document.createElement('canvas');c.width=800;c.height=400+b.items.length*56;
+  const g=c.getContext('2d');
+  const t=(s,x,y,size=24,align='left',w)=>{g.font=size+'px sans-serif';g.textAlign=align;g.fillText(s,x,y,w)};
+  g.fillStyle='#fff';g.fillRect(0,0,800,c.height);g.fillStyle='#1f4fbf';g.fillRect(0,0,800,12);
+  g.fillStyle='#17233f';t(b.shop,400,70,40,'center',740);t(b.addr,400,105,22,'center',740);
+  t(`Bill ${b.no}`,30,155);t(b.date,770,155,24,'right');t(`${b.cust} ${b.phone}`,30,190,24,'left',500);t(b.pay,770,190,24,'right');
+  g.fillRect(30,210,740,2);let y=250;
+  for(const i of b.items){t(i.name,30,y,24,'left',520);t(money(i.a),770,y,24,'right');t(`${i.q} x ${i.r}`+(i.d?`, ${i.d}% off`:', net'),30,y+24,18);y+=56}
+  g.fillRect(30,y-10,740,2);
+  t('Discount '+money(b.saved)+(b.gst?`, GST ${b.gst}%`:''),770,y+30,22,'right');t('Total '+money(b.total),770,y+75,36,'right');t('Dhanyavaad!',400,y+125,24,'center');
+  return c;
+}
+$('img').onclick=()=>{
+  const b=save();if(!b)return;
+  picture(b).toBlob(async blob=>{
+    const file=new File([blob],`bill-${b.no}.png`,{type:'image/png'});
+    if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch(e){}return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click();say('Image download ho gayi, WhatsApp mein attach karein.');
+  });
+};
+$('wa').onclick=()=>{
+  if($('phone').value.replace(/\D/g,'').length!==10){say('10 digit mobile number daalein.');return}
+  const b=save();if(!b)return;
+  const text=[`*${b.shop}*`,b.addr,`Bill ${b.no} | ${b.date}`,b.cust,'',...b.items.map(i=>`${i.name}: ${i.q} x ${i.r}${i.d?` (-${i.d}%)`:''} = ${money(i.a)}`),'',`Discount: ${money(b.saved)}`,b.gst?`GST: ${b.gst}%`:'',`*Total: ${money(b.total)}* (${b.pay})`,'Dhanyavaad!'].join('\n');
+  window.open(`https://wa.me/91${b.phone}?text=${encodeURIComponent(text)}`,'_blank');
+};
+$('print').onclick=()=>{if(save())window.print()};
+$('new').onclick=fresh;$('add').onclick=()=>addRow();$('old').onclick=history;$('sync').onclick=()=>{say('Sync ho raha hai...');sync()};
+$('keep').onclick=()=>{
+  const n=$('shop').value.trim();if(!n){say('Pehle naam likhein.');return}
+  shops=[...shops.filter(s=>s.n!==n),{n,a:$('addr').value}];put('shops',shops);drawShops();say('Dukaan list mein save ho gayi.');
+};
+$('shops').onchange=e=>{const s=shops[e.target.value];if(s){$('shop').value=s.n;$('addr').value=s.a}};
+document.addEventListener('input',e=>{if(['repo','token','gst'].includes(e.target.id))put(e.target.id,e.target.value);calc()});
+for(const id of ['repo','token'])$(id).value=get(id,'');
+if(shops[0]){$('shop').value=shops[0].n;$('addr').value=shops[0].a}
+drawShops();fresh();window.addEventListener('online',sync);sync();
+</script></body></html>
