@@ -80,7 +80,7 @@ h3{margin:14px 0 8px;font-size:15px}
 <div id="msg" hidden></div><div id="print"></div>
 
 <script>
-const REPO='shankarautoparts/dukaan-data',$=i=>document.getElementById(i);
+const REPO='shankarautoparts/dukkan-data',$=i=>document.getElementById(i);
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem('nb_'+k))??d}catch{return d}};
 const set=(k,v)=>localStorage.setItem('nb_'+k,JSON.stringify(v));
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
